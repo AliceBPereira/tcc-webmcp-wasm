@@ -1,0 +1,37 @@
+{
+  "name": "tic-tac-toe-game",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "wasm:build": "node ./scripts/build-wasm.mjs",
+    "predev": "npm run wasm:build",
+    "dev": "vite",
+    "prebuild": "npm run wasm:build",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "pretest": "npm run wasm:build",
+    "test": "vitest run",
+    "test:engine": "node ./scripts/test-rust.mjs"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "clsx": "^2.1.1",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "react-router-dom": "^7.14.0",
+    "tailwind-merge": "^3.5.0",
+    "wasm-pack": "^0.14.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.2.2",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "tailwindcss": "^4.2.2",
+    "typescript": "^6.0.2",
+    "vite": "^8.0.8",
+    "vite-plugin-wasm": "^3.6.0",
+    "vitest": "^4.1.4"
+  }
+}

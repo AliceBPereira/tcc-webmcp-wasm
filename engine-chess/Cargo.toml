@@ -1,0 +1,12 @@
+[package]
+name = "chess-engine"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "chess_engine"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+cozy-chess = "0.3.4"
+wasm-bindgen = "0.2.105"

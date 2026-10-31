@@ -3,7 +3,7 @@
     "cardboard-games-webmcp": {
       "command": "node",
       "args": [
-        "c:/Users/alici/Downloads/tic-tac-toe/scripts/webmcp-bridge.mjs",
+        "../../../scripts/webmcp-bridge.mjs",
         "--stdio"
       ]
     }

@@ -10,6 +10,8 @@ export type ChessMatchSettings = {
   mode: ChessMode;
   humanColor: Color;
   engineLevel: ChessEngineLevel;
+  // Optional: when set, indicates which color (w|b) an agent should play as in pvp mode.
+  agentColor?: Color | null;
 };
 
 export type ChessScoreState = {
@@ -50,6 +52,7 @@ export function createDefaultChessMatchSettings(): ChessMatchSettings {
     mode: 'pvp',
     humanColor: 'w',
     engineLevel: 3,
+    agentColor: null,
   };
 }
 

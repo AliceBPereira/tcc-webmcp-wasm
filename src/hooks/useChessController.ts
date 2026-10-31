@@ -186,6 +186,25 @@ function createSnapshot(game: Chess, uiState: ChessUiState): ChessSnapshot {
       && status.phase !== 'draw',
   );
 
+  // Determine if an agent is allowed to play a move. For vs-computer we keep
+  // the existing behavior (agent can act when it's not the computer turn). For
+  // pvp, an agent may act only if `matchSettings.agentColor` is set and it
+  // matches the color to move.
+  const isAgentTurnInPvp = !isVsComputer && uiState.matchSettings.agentColor && uiState.matchSettings.agentColor === game.turn();
+
+  const agentCanPlay = Boolean(
+    uiState.pendingPromotion === null
+      && status.phase !== 'checkmate'
+      && status.phase !== 'stalemate'
+      && status.phase !== 'draw'
+      && (
+        // vs-computer: agent may act when it's not the computer's automated turn
+        (isVsComputer && !isComputerTurn)
+        // pvp: agent may act only when assigned to the side to move
+        || isAgentTurnInPvp
+      ),
+  );
+
   return {
     fen: game.fen(),
     boardKey: game.fen(),
@@ -197,7 +216,7 @@ function createSnapshot(game: Chess, uiState: ChessUiState): ChessSnapshot {
     turn: game.turn(),
     computerColor,
     isComputerTurn,
-    agentCanPlay: !isComputerTurn && status.phase !== 'checkmate' && status.phase !== 'stalemate' && status.phase !== 'draw',
+    agentCanPlay,
     selectedSquare: uiState.selectedSquare,
     selectedPiece: createChessPiece(uiState.selectedSquare ? game.get(uiState.selectedSquare) : null),
     legalMoves: uiState.legalMoves.map(serializeLegalMove),
@@ -680,6 +699,37 @@ export function useChessController(): ChessController {
       window.clearTimeout(timeoutId);
     };
   }, [snapshot.boardKey, snapshot.isComputerTurn, snapshot.matchSettings.engineLevel]);
+
+  // Auto-play for an assigned agent in PVP mode.
+  // If `matchSettings.agentColor` is set (w|b) and equals the color to move,
+  // and `agentCanPlay` is true, compute the best move via the engine and play
+  // it as a `tool` actor so it bypasses the `computer` actor gating.
+  useEffect(() => {
+    if (!snapshot.agentCanPlay) return;
+
+    const agentColor = snapshot.matchSettings.agentColor;
+    if (!agentColor) return;
+
+    // agentColor is 'w' or 'b' — only act when it matches the color to move
+    if (agentColor !== snapshot.turn) return;
+
+    const timeoutId = window.setTimeout(() => {
+      const currentSnapshot = snapshotRef.current;
+
+      if (!currentSnapshot.agentCanPlay) return;
+
+      const bestMove = getBestMoveFromChessEngine(
+        currentSnapshot.fen,
+        currentSnapshot.matchSettings.engineLevel,
+      );
+
+      if (bestMove) {
+        playMove(bestMove, { actor: 'tool' });
+      }
+    }, 260);
+
+    return () => window.clearTimeout(timeoutId);
+  }, [snapshot.boardKey, snapshot.agentCanPlay, snapshot.matchSettings.agentColor, snapshot.matchSettings.engineLevel]);
 
   return {
     snapshot,

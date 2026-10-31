@@ -2,6 +2,7 @@ import { type Color } from 'chess.js';
 import { CHESS_ENGINE_LEVELS, getColorName, getEngineLevelLabel, type ChessMatchSettings, type ChessMode } from '../../lib/chessGame';
 import type { ChessEngineLevel } from '../../lib/chessEngine';
 import { cn } from '../../lib/cn';
+import { useLocalWebMcpBridgeState } from '../../lib/localWebMcpBridge';
 
 type ChessSettingsCardProps = {
   matchSettings: ChessMatchSettings;
@@ -48,7 +49,16 @@ function applyLevel(matchSettings: ChessMatchSettings, engineLevel: ChessEngineL
   };
 }
 
+function applyAgentColor(matchSettings: ChessMatchSettings, agentColor: Color | null): ChessMatchSettings {
+  return {
+    ...matchSettings,
+    agentColor,
+  };
+}
+
 export function ChessSettingsCard({ matchSettings, onConfigureMatch }: ChessSettingsCardProps) {
+  const bridge = useLocalWebMcpBridgeState();
+
   return (
     <aside className="status-note settings-note w-full px-5 py-4">
       <p className="text-[0.68rem] uppercase tracking-[0.18em] text-black/60">Match setup</p>
@@ -95,10 +105,40 @@ export function ChessSettingsCard({ matchSettings, onConfigureMatch }: ChessSett
           </p>
         </>
       ) : (
-        <p className="mt-4 border-t border-black/10 pt-4 text-[0.68rem] leading-relaxed text-black/65">
-          Two humans alternate turns on the same board.
-        </p>
+        <>
+          <div className="mt-4 border-t border-black/10 pt-4">
+            <p className="text-[0.68rem] uppercase tracking-[0.16em] text-black/60">Agent (optional)</p>
+            <div className="mt-2 grid grid-cols-3 gap-2">
+              <ChoiceButton
+                label="None"
+                isActive={!matchSettings.agentColor}
+                onClick={() => onConfigureMatch(applyAgentColor(matchSettings, null))}
+              />
+              <ChoiceButton
+                label="Agent: White"
+                isActive={matchSettings.agentColor === 'w'}
+                onClick={() => onConfigureMatch(applyAgentColor(matchSettings, 'w'))}
+              />
+              <ChoiceButton
+                label="Agent: Black"
+                isActive={matchSettings.agentColor === 'b'}
+                onClick={() => onConfigureMatch(applyAgentColor(matchSettings, 'b'))}
+              />
+            </div>
+          </div>
+
+          <p className="mt-4 border-t border-black/10 pt-4 text-[0.68rem] leading-relaxed text-black/65">
+            Two humans alternate turns on the same board. Keep Agent on None when playing against Antigravity via Local MCP; setting Agent: White/Black enables built-in WASM auto-play.
+          </p>
+        </>
       )}
+
+      <p className="mt-4 border-t border-black/10 pt-4 text-[0.68rem] leading-relaxed text-black/65">
+        Local MCP:{' '}
+        {bridge.status === 'connected'
+          ? `paired on 127.0.0.1:${bridge.port}.`
+          : 'click "Local MCP" in the top bar to pair your browser tab.'}
+      </p>
     </aside>
   );
 }

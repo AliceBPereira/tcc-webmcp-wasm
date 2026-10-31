@@ -1,6 +1,7 @@
 import { SQUARES, type Square } from 'chess.js';
 import { useEffect, useState } from 'react';
 import { getEngineLevelLabel, getColorName, type PromotionPiece } from '../lib/chessGame';
+import { registerLocalBridgeTool } from '../lib/localWebMcpBridge';
 import type { ChessController, ChessControllerResult, ChessMoveHint, ChessSnapshot } from './useChessController';
 
 type ToolResponse = {
@@ -18,8 +19,19 @@ type WebMcpRegistry = {
 
 const PROMOTION_INPUTS = ['queen', 'rook', 'bishop', 'knight'] as const;
 
+function getModelContext(): ModelContext | undefined {
+  if (typeof document !== 'undefined' && 'modelContext' in document && document.modelContext) {
+    return document.modelContext;
+  }
+  if (typeof navigator !== 'undefined' && 'modelContext' in navigator && navigator.modelContext) {
+    return navigator.modelContext;
+  }
+  return undefined;
+}
+
 function isWebMcpSupported() {
-  return typeof navigator !== 'undefined' && typeof navigator.modelContext?.registerTool === 'function';
+  const context = getModelContext();
+  return typeof context?.registerTool === 'function';
 }
 
 function getRegistry() {
@@ -81,14 +93,20 @@ function serializeSnapshot(snapshot: ChessSnapshot) {
     mode: snapshot.matchSettings.mode,
     humanColor: getColorName(snapshot.matchSettings.humanColor),
     computerColor: snapshot.computerColor ? getColorName(snapshot.computerColor) : null,
+    agentColor: snapshot.matchSettings.agentColor ? getColorName(snapshot.matchSettings.agentColor) : null,
     engineLevel: snapshot.matchSettings.engineLevel,
     engineLevelLabel: getEngineLevelLabel(snapshot.matchSettings.engineLevel),
     turn: getColorName(snapshot.turn),
+    // Machine-friendly explicit turn color (white|black) for agents
+    turnColor: snapshot.turn === 'w' ? 'white' : 'black',
+    // currentTurnOwner: in vs-computer we expose whether it's the computer or human turn;
+    // in pvp we expose the color that has the move (white|black) so agents can unambiguously
+    // determine who must act.
     currentTurnOwner: snapshot.matchSettings.mode === 'vs-computer'
       ? snapshot.isComputerTurn
         ? 'computer'
         : 'human'
-      : 'player',
+      : (snapshot.turn === 'w' ? 'white' : 'black'),
     agentCanPlay: snapshot.agentCanPlay,
     phase: snapshot.status.phase,
     winner: snapshot.status.winner ? getColorName(snapshot.status.winner) : null,
@@ -179,46 +197,20 @@ function runTool<T>(action: () => ChessControllerResult<T>, extras?: (data: T) =
   }
 }
 
-export function useChessWebMcpTools(controller: ChessController) {
-  const [isRegistered, setIsRegistered] = useState(() => getRegistry().isRegistered);
-  const supported = isWebMcpSupported();
+type ToolRegistrar = <TInput extends Record<string, unknown>>(tool: ModelContextTool<TInput>) => void;
 
-  useEffect(() => {
-    const registry = getRegistry();
-    registry.controller = controller;
-
-    return () => {
-      if (registry.controller === controller) {
-        registry.controller = null;
-      }
-    };
-  }, [controller]);
-
-  useEffect(() => {
-    if (!supported || !navigator.modelContext) {
-      return;
-    }
-
-    const registry = getRegistry();
-
-    if (registry.isRegistered) {
-      setIsRegistered(true);
-      return;
-    }
-
-    const toolController = new AbortController();
-
-    const register = <TInput extends Record<string, unknown>>(tool: ModelContextTool<TInput>) => {
-      navigator.modelContext?.registerTool(tool, { signal: toolController.signal });
-    };
-
-    try {
+function registerChessTools(register: ToolRegistrar) {
       register({
         name: 'get_chess_state',
         description: 'Read the live chess match state, including the board, turn, current mode, score, and pending promotion state.',
         inputSchema: {
           type: 'object',
           properties: {},
+        },
+        annotations: {
+          readOnlyHint: true,
+          consequentialHint: false,
+          untrustedContentHint: false,
         },
         execute: () => {
           const snapshot = getCurrentSnapshot();
@@ -247,6 +239,11 @@ export function useChessWebMcpTools(controller: ChessController) {
               enum: ['white', 'black'],
               description: 'Choose the human side. In pvp this value is stored but only matters in vs-computer mode.',
             },
+            agentColor: {
+              type: 'string',
+              enum: ['white', 'black'],
+              description: 'Optional: assign an agent to play as white or black in pvp mode. Use when you want an AI agent to act as one of the players.',
+            },
             engineLevel: {
               type: 'number',
               enum: [1, 2, 3, 4, 5],
@@ -255,10 +252,16 @@ export function useChessWebMcpTools(controller: ChessController) {
           },
           required: ['mode', 'humanColor', 'engineLevel'],
         },
+        annotations: {
+          readOnlyHint: false,
+          consequentialHint: false,
+          untrustedContentHint: false,
+        },
         execute: (input) => {
           const mode = input.mode;
           const humanColor = input.humanColor;
           const engineLevel = input.engineLevel;
+          const agentColorInput = (input as any).agentColor;
 
           if (!isValidMode(mode)) {
             return createToolFailure('Invalid mode. Use either "pvp" or "vs-computer".', 'invalid-mode');
@@ -282,6 +285,7 @@ export function useChessWebMcpTools(controller: ChessController) {
             mode,
             humanColor: mapColorInput(humanColor),
             engineLevel,
+            agentColor: agentColorInput ? mapColorInput(agentColorInput) : null,
           }, { flush: true }));
         },
       });
@@ -299,6 +303,11 @@ export function useChessWebMcpTools(controller: ChessController) {
             },
           },
           required: ['fromSquare'],
+        },
+        annotations: {
+          readOnlyHint: true,
+          consequentialHint: false,
+          untrustedContentHint: false,
         },
         execute: (input) => {
           const fromSquare = input.fromSquare;
@@ -344,6 +353,11 @@ export function useChessWebMcpTools(controller: ChessController) {
           },
           required: ['fromSquare', 'toSquare'],
         },
+        annotations: {
+          readOnlyHint: false,
+          consequentialHint: false,
+          untrustedContentHint: false,
+        },
         execute: (input) => {
           const fromSquare = input.fromSquare;
           const toSquare = input.toSquare;
@@ -387,6 +401,11 @@ export function useChessWebMcpTools(controller: ChessController) {
           type: 'object',
           properties: {},
         },
+        annotations: {
+          readOnlyHint: true,
+          consequentialHint: false,
+          untrustedContentHint: false,
+        },
         execute: () => {
           const activeController = getRegistry().controller;
 
@@ -407,6 +426,11 @@ export function useChessWebMcpTools(controller: ChessController) {
           type: 'object',
           properties: {},
         },
+        annotations: {
+          readOnlyHint: false,
+          consequentialHint: false,
+          untrustedContentHint: false,
+        },
         execute: () => {
           const activeController = getRegistry().controller;
 
@@ -425,6 +449,11 @@ export function useChessWebMcpTools(controller: ChessController) {
           type: 'object',
           properties: {},
         },
+        annotations: {
+          readOnlyHint: false,
+          consequentialHint: false,
+          untrustedContentHint: false,
+        },
         execute: () => {
           const activeController = getRegistry().controller;
 
@@ -434,6 +463,53 @@ export function useChessWebMcpTools(controller: ChessController) {
 
           return runTool(() => activeController.actions.resetScore({ flush: true }));
         },
+      });
+}
+
+export function useChessWebMcpTools(controller: ChessController) {
+  const [isRegistered, setIsRegistered] = useState(() => getRegistry().isRegistered);
+  const supported = isWebMcpSupported();
+
+  useEffect(() => {
+    const registry = getRegistry();
+    registry.controller = controller;
+
+    return () => {
+      if (registry.controller === controller) {
+        registry.controller = null;
+      }
+    };
+  }, [controller]);
+
+  useEffect(() => {
+    const bridgeAbortController = new AbortController();
+    registerChessTools((tool) => {
+      registerLocalBridgeTool(tool, { signal: bridgeAbortController.signal });
+    });
+
+    return () => {
+      bridgeAbortController.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const modelContext = getModelContext();
+    if (!supported || !modelContext) {
+      return;
+    }
+
+    const registry = getRegistry();
+
+    if (registry.isRegistered) {
+      setIsRegistered(true);
+      return;
+    }
+
+    const toolController = new AbortController();
+
+    try {
+      registerChessTools((tool) => {
+        modelContext.registerTool(tool, { signal: toolController.signal });
       });
 
       registry.isRegistered = true;

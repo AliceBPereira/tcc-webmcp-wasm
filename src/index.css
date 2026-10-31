@@ -224,6 +224,36 @@ p {
     z-index: 1;
   }
 
+  .mcp-modal {
+    width: min(100%, 34rem);
+    max-height: calc(100dvh - 3rem);
+    overflow-y: auto;
+  }
+
+  .paper-input {
+    min-height: 44px;
+    border-radius: 0.7rem;
+    border: 1px solid rgba(68, 60, 52, 0.22);
+    background: var(--surface);
+    color: var(--ink);
+    padding: 0.55rem 0.75rem;
+    font-family: 'Space Mono', ui-monospace, monospace;
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+    box-shadow: inset 1px 2px 4px rgba(0, 0, 0, 0.05);
+    transition:
+      border-color 150ms ease-out,
+      box-shadow 150ms ease-out,
+      background-color 150ms ease-out;
+  }
+
+  .paper-input:focus-visible {
+    outline: 2px solid rgba(68, 60, 52, 0.75);
+    outline-offset: 2px;
+    border-color: rgba(68, 60, 52, 0.55);
+    background: #fffdf8;
+  }
+
   .paper-choice {
     min-height: 44px;
     border: 0;

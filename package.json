@@ -12,7 +12,9 @@
     "preview": "vite preview",
     "pretest": "npm run wasm:build",
     "test": "vitest run",
-    "test:engine": "node ./scripts/test-rust.mjs"
+    "test:engine": "node ./scripts/test-rust.mjs",
+    "mcp:bridge": "node ./scripts/webmcp-bridge.mjs",
+    "mcp:token": "node ./scripts/webmcp-bridge.mjs --print-token"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

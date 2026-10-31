@@ -1,0 +1,11 @@
+{
+  "name": "cardboard-games-webmcp",
+  "displayName": "Cardboard Games Local WebMCP Bridge",
+  "description": "Localhost-only (127.0.0.1) MCP bridge connecting Antigravity to the live Tic-Tac-Toe and Chess WebMCP tools in the user's browser tab.",
+  "version": "1.0.0",
+  "suggestedPrompts": [
+    "Check the local WebMCP bridge status and play a game of Tic-Tac-Toe with me",
+    "Switch the paired browser tab to Chess and play as Black against me",
+    "Inspect the current Chess board via WebMCP and suggest my best move"
+  ]
+}

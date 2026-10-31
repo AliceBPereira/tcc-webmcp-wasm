@@ -1,4 +1,5 @@
 import { cn } from '../lib/cn';
+import { useLocalWebMcpBridgeState } from '../lib/localWebMcpBridge';
 import type { GameMode, Player } from '../lib/ticTacToe';
 
 type MatchSettingsCardProps = {
@@ -29,6 +30,14 @@ function ChoiceButton({ label, isActive, onClick }: ChoiceButtonProps) {
 }
 
 export function MatchSettingsCard({ mode, humanPlayer, hasWebMcpSupport, onModeChange, onHumanPlayerChange }: MatchSettingsCardProps) {
+  const bridge = useLocalWebMcpBridgeState();
+  const agentToolsNote =
+    bridge.status === 'connected'
+      ? `paired with localhost MCP bridge (127.0.0.1:${bridge.port}).`
+      : hasWebMcpSupport
+        ? 'available natively in this Chrome build (or pair via Local MCP).'
+        : 'pair via "Local MCP" above (127.0.0.1) or use a Chrome WebMCP preview build.';
+
   return (
     <aside className="status-note settings-note w-full px-5 py-4">
       <p className="text-[0.68rem] uppercase tracking-[0.18em] text-black/60">Match setup</p>
@@ -66,7 +75,7 @@ export function MatchSettingsCard({ mode, humanPlayer, hasWebMcpSupport, onModeC
       )}
 
       <p className="mt-4 border-t border-black/10 pt-4 text-[0.68rem] leading-relaxed text-black/65">
-        Agent tools: {hasWebMcpSupport ? 'available in this Chrome build.' : 'available only in supported Chrome preview builds.'}
+        Agent tools: {agentToolsNote}
       </p>
     </aside>
   );

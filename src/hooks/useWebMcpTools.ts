@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { registerLocalBridgeTool } from '../lib/localWebMcpBridge';
 import { CELL_IDS, indexToCellId } from '../lib/ticTacToe';
 import type { ControllerResult, MatchSnapshot, MoveHint, TicTacToeController } from './useTicTacToeController';
 
@@ -15,8 +16,19 @@ type WebMcpRegistry = {
   isRegistered: boolean;
 };
 
+function getModelContext(): ModelContext | undefined {
+  if (typeof document !== 'undefined' && 'modelContext' in document && document.modelContext) {
+    return document.modelContext;
+  }
+  if (typeof navigator !== 'undefined' && 'modelContext' in navigator && navigator.modelContext) {
+    return navigator.modelContext;
+  }
+  return undefined;
+}
+
 function isWebMcpSupported() {
-  return typeof navigator !== 'undefined' && typeof navigator.modelContext?.registerTool === 'function';
+  const context = getModelContext();
+  return typeof context?.registerTool === 'function';
 }
 
 function getRegistry() {
@@ -113,46 +125,20 @@ function runTool<T>(action: () => ControllerResult<T>, extras?: (data: T) => Rec
   }
 }
 
-export function useWebMcpTools(controller: TicTacToeController) {
-  const [isRegistered, setIsRegistered] = useState(() => getRegistry().isRegistered);
-  const supported = isWebMcpSupported();
+type ToolRegistrar = <TInput extends Record<string, unknown>>(tool: ModelContextTool<TInput>) => void;
 
-  useEffect(() => {
-    const registry = getRegistry();
-    registry.controller = controller;
-
-    return () => {
-      if (registry.controller === controller) {
-        registry.controller = null;
-      }
-    };
-  }, [controller]);
-
-  useEffect(() => {
-    if (!supported || !navigator.modelContext) {
-      return;
-    }
-
-    const registry = getRegistry();
-
-    if (registry.isRegistered) {
-      setIsRegistered(true);
-      return;
-    }
-
-    const toolController = new AbortController();
-
-    const register = <TInput extends Record<string, unknown>>(tool: ModelContextTool<TInput>) => {
-      navigator.modelContext?.registerTool(tool, { signal: toolController.signal });
-    };
-
-    try {
+function registerTicTacToeTools(register: ToolRegistrar) {
       register({
         name: 'get_game_state',
         description: 'Read the live tic-tac-toe match state, including the board, turn, score, and legal moves.',
         inputSchema: {
           type: 'object',
           properties: {},
+        },
+        annotations: {
+          readOnlyHint: true,
+          consequentialHint: false,
+          untrustedContentHint: false,
         },
         execute: () => {
           const snapshot = getCurrentSnapshot();
@@ -183,6 +169,11 @@ export function useWebMcpTools(controller: TicTacToeController) {
             },
           },
           required: ['mode', 'humanPlayer'],
+        },
+        annotations: {
+          readOnlyHint: false,
+          consequentialHint: false,
+          untrustedContentHint: false,
         },
         execute: (input) => {
           const mode = input.mode;
@@ -215,6 +206,11 @@ export function useWebMcpTools(controller: TicTacToeController) {
           type: 'object',
           properties: {},
         },
+        annotations: {
+          readOnlyHint: false,
+          consequentialHint: false,
+          untrustedContentHint: false,
+        },
         execute: () => {
           const activeController = getRegistry().controller;
 
@@ -232,6 +228,11 @@ export function useWebMcpTools(controller: TicTacToeController) {
         inputSchema: {
           type: 'object',
           properties: {},
+        },
+        annotations: {
+          readOnlyHint: false,
+          consequentialHint: false,
+          untrustedContentHint: false,
         },
         execute: () => {
           const activeController = getRegistry().controller;
@@ -258,6 +259,11 @@ export function useWebMcpTools(controller: TicTacToeController) {
           },
           required: ['cell'],
         },
+        annotations: {
+          readOnlyHint: false,
+          consequentialHint: false,
+          untrustedContentHint: false,
+        },
         execute: (input) => {
           const activeController = getRegistry().controller;
 
@@ -281,6 +287,11 @@ export function useWebMcpTools(controller: TicTacToeController) {
           type: 'object',
           properties: {},
         },
+        annotations: {
+          readOnlyHint: true,
+          consequentialHint: false,
+          untrustedContentHint: false,
+        },
         execute: () => {
           const activeController = getRegistry().controller;
 
@@ -292,6 +303,53 @@ export function useWebMcpTools(controller: TicTacToeController) {
             hint: serializeHint(data),
           }));
         },
+      });
+}
+
+export function useWebMcpTools(controller: TicTacToeController) {
+  const [isRegistered, setIsRegistered] = useState(() => getRegistry().isRegistered);
+  const supported = isWebMcpSupported();
+
+  useEffect(() => {
+    const registry = getRegistry();
+    registry.controller = controller;
+
+    return () => {
+      if (registry.controller === controller) {
+        registry.controller = null;
+      }
+    };
+  }, [controller]);
+
+  useEffect(() => {
+    const bridgeAbortController = new AbortController();
+    registerTicTacToeTools((tool) => {
+      registerLocalBridgeTool(tool, { signal: bridgeAbortController.signal });
+    });
+
+    return () => {
+      bridgeAbortController.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const modelContext = getModelContext();
+    if (!supported || !modelContext) {
+      return;
+    }
+
+    const registry = getRegistry();
+
+    if (registry.isRegistered) {
+      setIsRegistered(true);
+      return;
+    }
+
+    const toolController = new AbortController();
+
+    try {
+      registerTicTacToeTools((tool) => {
+        modelContext.registerTool(tool, { signal: toolController.signal });
       });
 
       registry.isRegistered = true;

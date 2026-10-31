@@ -14,6 +14,7 @@ __pycache__/node_modules/
 dist/
 coverage/
 *.local
+.webmcp-bridge*
 engine/pkg/
 engine/target/
 engine-chess/pkg/

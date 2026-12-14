@@ -1,6 +1,15 @@
 import { SQUARES, type Square } from 'chess.js';
 import { useEffect, useState } from 'react';
-import { getEngineLevelLabel, getColorName, type PromotionPiece } from '../lib/chessGame';
+import {
+  CHESS_TIME_CONTROLS,
+  DEFAULT_CHESS_TIME_CONTROL,
+  formatChessClock,
+  getChessTimeControlLabel,
+  getColorName,
+  getEngineLevelLabel,
+  type ChessTimeControl,
+  type PromotionPiece,
+} from '../lib/chessGame';
 import { registerLocalBridgeTool } from '../lib/localWebMcpBridge';
 import type { ChessController, ChessControllerResult, ChessMoveHint, ChessSnapshot } from './useChessController';
 
@@ -65,6 +74,10 @@ function isValidLevel(value: unknown): value is 1 | 2 | 3 | 4 | 5 {
   return value === 1 || value === 2 || value === 3 || value === 4 || value === 5;
 }
 
+function isValidTimeControl(value: unknown): value is ChessTimeControl {
+  return typeof value === 'string' && CHESS_TIME_CONTROLS.includes(value as ChessTimeControl);
+}
+
 function isValidSquare(value: unknown): value is Square {
   return typeof value === 'string' && SQUARES.includes(value as Square);
 }
@@ -89,6 +102,7 @@ function mapPromotionInput(value: unknown): PromotionPiece | undefined {
 }
 
 function serializeSnapshot(snapshot: ChessSnapshot) {
+  const timeControl = snapshot.matchSettings.timeControl ?? DEFAULT_CHESS_TIME_CONTROL;
   return {
     mode: snapshot.matchSettings.mode,
     humanColor: getColorName(snapshot.matchSettings.humanColor),
@@ -96,6 +110,22 @@ function serializeSnapshot(snapshot: ChessSnapshot) {
     agentColor: snapshot.matchSettings.agentColor ? getColorName(snapshot.matchSettings.agentColor) : null,
     engineLevel: snapshot.matchSettings.engineLevel,
     engineLevelLabel: getEngineLevelLabel(snapshot.matchSettings.engineLevel),
+    timeControl,
+    timeControlLabel: getChessTimeControlLabel(timeControl),
+    clock: {
+      timeControl,
+      timeControlLabel: getChessTimeControlLabel(timeControl),
+      initialTimeMs: snapshot.clock.initialTimeMs,
+      incrementMs: snapshot.clock.incrementMs,
+      whiteTimeMs: snapshot.clock.whiteTimeMs,
+      blackTimeMs: snapshot.clock.blackTimeMs,
+      whiteFormatted: formatChessClock(snapshot.clock.whiteTimeMs),
+      blackFormatted: formatChessClock(snapshot.clock.blackTimeMs),
+      activeColor: snapshot.clock.activeColor ? getColorName(snapshot.clock.activeColor) : null,
+      isRunning: snapshot.clock.isRunning,
+      isPaused: snapshot.clock.isPaused,
+      flaggedColor: snapshot.clock.flaggedColor ? getColorName(snapshot.clock.flaggedColor) : null,
+    },
     turn: getColorName(snapshot.turn),
     // Machine-friendly explicit turn color (white|black) for agents
     turnColor: snapshot.turn === 'w' ? 'white' : 'black',
@@ -249,6 +279,11 @@ function registerChessTools(register: ToolRegistrar) {
               enum: [1, 2, 3, 4, 5],
               description: 'Engine difficulty from 1 (Beginner) to 5 (Expert).',
             },
+            timeControl: {
+              type: 'string',
+              enum: [...CHESS_TIME_CONTROLS],
+              description: 'Optional chess time control preset with initial time + Fischer increment (e.g. "1+0", "3+2", "5+0", "10+0", "15+10", or "unlimited").',
+            },
           },
           required: ['mode', 'humanColor', 'engineLevel'],
         },
@@ -262,6 +297,7 @@ function registerChessTools(register: ToolRegistrar) {
           const humanColor = input.humanColor;
           const engineLevel = input.engineLevel;
           const agentColorInput = (input as any).agentColor;
+          const timeControlInput = (input as any).timeControl;
 
           if (!isValidMode(mode)) {
             return createToolFailure('Invalid mode. Use either "pvp" or "vs-computer".', 'invalid-mode');
@@ -275,6 +311,13 @@ function registerChessTools(register: ToolRegistrar) {
             return createToolFailure('Invalid engineLevel. Use a number from 1 to 5.', 'invalid-level');
           }
 
+          if (timeControlInput !== undefined && !isValidTimeControl(timeControlInput)) {
+            return createToolFailure(
+              `Invalid timeControl. Use one of: ${CHESS_TIME_CONTROLS.join(', ')}.`,
+              'invalid-time-control',
+            );
+          }
+
           const activeController = getRegistry().controller;
 
           if (!activeController) {
@@ -286,6 +329,7 @@ function registerChessTools(register: ToolRegistrar) {
             humanColor: mapColorInput(humanColor),
             engineLevel,
             agentColor: agentColorInput ? mapColorInput(agentColorInput) : null,
+            timeControl: timeControlInput,
           }, { flush: true }));
         },
       });

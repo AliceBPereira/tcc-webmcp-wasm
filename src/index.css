@@ -386,6 +386,217 @@ p {
     align-items: stretch;
   }
 
+  .chess-clock-bar {
+    position: relative;
+    border-radius: 1rem;
+    background: var(--paper-kraft);
+    padding: 0.75rem 0.9rem;
+    font-family: 'Space Mono', ui-monospace, monospace;
+    box-shadow:
+      0 6px 0 var(--paper-dark),
+      0 10px 20px rgba(0, 0, 0, 0.08);
+  }
+
+  .chess-clock-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .chess-clock-pause-btn {
+    border: 0;
+    border-radius: 0.5rem;
+    background: var(--surface);
+    color: var(--ink);
+    padding: 0.25rem 0.6rem;
+    font-family: 'Space Mono', ui-monospace, monospace;
+    font-size: 0.64rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    box-shadow: 0 2px 0 rgba(110, 95, 74, 0.26);
+    cursor: pointer;
+    transition:
+      transform 120ms ease-out,
+      background-color 120ms ease-out;
+  }
+
+  .chess-clock-pause-btn:active {
+    transform: translateY(1px);
+  }
+
+  .chess-clock-unit {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .chess-clock-plunger {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    height: 0.7rem;
+    justify-content: flex-end;
+    pointer-events: none;
+    transition: transform 150ms ease-out;
+  }
+
+  .chess-clock-plunger--up {
+    transform: translateY(0);
+  }
+
+  .chess-clock-plunger--down {
+    transform: translateY(0.32rem);
+  }
+
+  .chess-clock-plunger-cap {
+    order: 1;
+    width: 3.4rem;
+    height: 0.32rem;
+    border-radius: 999px 999px 2px 2px;
+    background: var(--ink);
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.2) inset;
+    transition: background-color 150ms ease-out;
+  }
+
+  .chess-clock-plunger--active .chess-clock-plunger-cap {
+    background: #19645f;
+  }
+
+  .chess-clock-plunger-stem {
+    order: 2;
+    width: 1.2rem;
+    height: 0.34rem;
+    background: rgba(68, 60, 52, 0.55);
+  }
+
+  .chess-clock-face {
+    position: relative;
+    z-index: 1;
+    border-radius: 0.75rem;
+    padding: 0.6rem 0.75rem;
+    background: rgba(255, 249, 240, 0.65);
+    color: var(--ink);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.06);
+    opacity: 0.82;
+    transition:
+      transform 140ms ease-out,
+      background-color 140ms ease-out,
+      box-shadow 140ms ease-out,
+      opacity 140ms ease-out;
+  }
+
+  .chess-clock-progress {
+    margin-top: 0.45rem;
+    height: 0.26rem;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(68, 60, 52, 0.12);
+  }
+
+  .chess-clock-progress-fill {
+    height: 100%;
+    border-radius: inherit;
+    background: rgba(68, 60, 52, 0.42);
+    transition:
+      width 100ms linear,
+      background-color 150ms ease-out;
+  }
+
+  .chess-clock-progress-fill--active {
+    background: #239b92;
+  }
+
+  .chess-clock-progress-fill--low {
+    background: #e07a2b;
+  }
+
+  .chess-clock-progress-fill--critical {
+    background: #d93838;
+  }
+
+  .chess-clock-face--black {
+    background: rgba(68, 60, 52, 0.12);
+  }
+
+  .chess-clock-face--active {
+    opacity: 1;
+    background: #fffdf8;
+    transform: translateY(-2px);
+    box-shadow:
+      0 4px 0 var(--paper-dark),
+      0 0 0 2px rgba(78, 205, 196, 0.45);
+  }
+
+  .chess-clock-face--paused {
+    opacity: 0.9;
+    background: rgba(255, 253, 248, 0.85);
+    box-shadow: inset 0 0 0 1.5px rgba(68, 60, 52, 0.28);
+  }
+
+  .chess-clock-face--low {
+    background: #fff5f3;
+    box-shadow:
+      0 4px 0 var(--paper-dark),
+      0 0 0 2px rgba(255, 107, 107, 0.55);
+  }
+
+  .chess-clock-face--critical {
+    background: #ffece8;
+    color: #9e2222;
+    box-shadow:
+      0 4px 0 rgba(158, 34, 34, 0.35),
+      0 0 0 2.5px rgba(255, 107, 107, 0.85);
+  }
+
+  .chess-clock-face--flagged {
+    opacity: 1;
+    background: rgba(255, 107, 107, 0.2);
+    color: #8f1d1d;
+    box-shadow: inset 0 0 0 2px rgba(255, 107, 107, 0.72);
+  }
+
+  .chess-clock-digits {
+    font-size: clamp(1.25rem, 3.2vw, 1.75rem);
+    font-weight: 700;
+    line-height: 1.05;
+    letter-spacing: 0.04em;
+  }
+
+  .chess-clock-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    border-radius: 999px;
+    padding: 0.12rem 0.45rem;
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    background: rgba(68, 60, 52, 0.12);
+  }
+
+  .chess-clock-badge--active {
+    background: rgba(78, 205, 196, 0.25);
+    color: #19645f;
+  }
+
+  .chess-clock-badge--flagged {
+    background: rgba(255, 107, 107, 0.28);
+    color: #8f1d1d;
+  }
+
+  .chess-clock-dot {
+    width: 0.42rem;
+    height: 0.42rem;
+    border-radius: 999px;
+    background: #1ea89f;
+    animation: clock-dot-pulse 1s ease-in-out infinite;
+  }
+
   .chess-cardboard {
     --board-padding: var(--chess-board-padding);
     --board-gap: var(--chess-board-gap);
@@ -692,5 +903,18 @@ p {
   100% {
     opacity: 1;
     transform: translate(-50%, -50%) rotate(var(--win-line-rotation)) scaleX(1);
+  }
+}
+
+@keyframes clock-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
   }
 }

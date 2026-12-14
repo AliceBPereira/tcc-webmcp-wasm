@@ -54,6 +54,7 @@ const CHESS_SQUARES = [
 ];
 
 const PROMOTION_INPUTS = ['queen', 'rook', 'bishop', 'knight'];
+const CHESS_TIME_CONTROLS = ['1+0', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '15+10', 'unlimited'];
 
 export const BRIDGE_TOOLS = [
   {
@@ -198,6 +199,12 @@ export const BRIDGE_TOOLS = [
           type: 'number',
           enum: [1, 2, 3, 4, 5],
           description: 'Engine difficulty from 1 (Beginner) to 5 (Expert).',
+        },
+        timeControl: {
+          type: 'string',
+          enum: CHESS_TIME_CONTROLS,
+          description:
+            'Optional chess clock preset with initial time + Fischer increment (e.g. "1+0", "3+2", "5+0", "10+0", "15+10", or "unlimited").',
         },
       },
       required: ['mode', 'humanColor', 'engineLevel'],

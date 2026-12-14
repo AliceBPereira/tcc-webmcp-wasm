@@ -3,18 +3,23 @@ import { flushSync } from 'react-dom';
 import { Chess, type Color, type Move, type Square } from 'chess.js';
 import { getBestMoveFromChessEngine, isChessEngineReady } from '../lib/chessEngine';
 import {
+  DEFAULT_CHESS_TIME_CONTROL,
   buildChessBoardCells,
   createChessPiece,
   createDefaultChessMatchSettings,
   createEmptyChessScores,
   getChessStatus,
+  getChessTimeControlConfig,
+  getChessTimeControlLabel,
   getColorName,
   getOpponentColor,
   getPromotionOptions,
+  isChessRoundFinished,
   type ChessBoardPiece,
   type ChessMatchSettings,
   type ChessScoreState,
   type ChessStatus,
+  type ChessTimeControl,
   type PromotionPiece,
 } from '../lib/chessGame';
 
@@ -25,9 +30,23 @@ type PendingPromotion = {
   moves: Move[];
 };
 
+export type ChessClockState = {
+  timeControl: ChessTimeControl;
+  initialTimeMs: number | null;
+  incrementMs: number;
+  whiteTimeMs: number | null;
+  blackTimeMs: number | null;
+  activeColor: Color | null;
+  isRunning: boolean;
+  isPaused: boolean;
+  flaggedColor: Color | null;
+  lastTickAtMs: number | null;
+};
+
 type ChessUiState = {
   matchSettings: ChessMatchSettings;
   scores: ChessScoreState;
+  clock: ChessClockState;
   selectedSquare: Square | null;
   legalMoves: Move[];
   pendingPromotion: PendingPromotion | null;
@@ -72,6 +91,7 @@ export type ChessSnapshot = {
   boardCells: ReturnType<typeof buildChessBoardCells>;
   matchSettings: ChessMatchSettings;
   scores: ChessScoreState;
+  clock: ChessClockState;
   turn: Color;
   computerColor: Color | null;
   isComputerTurn: boolean;
@@ -116,18 +136,127 @@ export type ChessController = {
     playMove: (moveInput: { from: string; to: string; promotion?: PromotionPiece }, options?: ChessPlayOptions) => ChessControllerResult<{ move: ChessMoveSummary }>;
     resetScore: (options?: ControllerActionOptions) => ChessControllerResult;
     selectSquare: (square: Square) => void;
+    toggleClockPause: (options?: ControllerActionOptions) => ChessControllerResult;
   };
   getSnapshot: () => ChessSnapshot;
 };
 
-function createInitialUiState(): ChessUiState {
+export function createInitialClockState(timeControl?: ChessTimeControl, now = Date.now()): ChessClockState {
+  const config = getChessTimeControlConfig(timeControl);
+
+  if (config.initialMs === null) {
+    return {
+      timeControl: config.id,
+      initialTimeMs: null,
+      incrementMs: 0,
+      whiteTimeMs: null,
+      blackTimeMs: null,
+      activeColor: null,
+      isRunning: false,
+      isPaused: false,
+      flaggedColor: null,
+      lastTickAtMs: null,
+    };
+  }
+
   return {
-    matchSettings: createDefaultChessMatchSettings(),
+    timeControl: config.id,
+    initialTimeMs: config.initialMs,
+    incrementMs: config.incrementMs,
+    whiteTimeMs: config.initialMs,
+    blackTimeMs: config.initialMs,
+    activeColor: 'w',
+    isRunning: true,
+    isPaused: false,
+    flaggedColor: null,
+    lastTickAtMs: now,
+  };
+}
+
+function createInitialUiState(): ChessUiState {
+  const matchSettings = createDefaultChessMatchSettings();
+  return {
+    matchSettings,
     scores: createEmptyChessScores(),
+    clock: createInitialClockState(matchSettings.timeControl),
     selectedSquare: null,
     legalMoves: [],
     pendingPromotion: null,
     lastMove: null,
+  };
+}
+
+function advanceClockToNow(currentState: ChessUiState, game: Chess, now = Date.now()): ChessUiState {
+  const { clock } = currentState;
+
+  if (!clock.isRunning || clock.isPaused || clock.flaggedColor !== null || clock.initialTimeMs === null) {
+    return currentState;
+  }
+
+  if (game.isCheckmate() || game.isStalemate() || game.isDraw()) {
+    return {
+      ...currentState,
+      clock: {
+        ...clock,
+        activeColor: null,
+        isRunning: false,
+        isPaused: false,
+        lastTickAtMs: null,
+      },
+    };
+  }
+
+  const elapsedMs = clock.lastTickAtMs !== null ? Math.max(0, now - clock.lastTickAtMs) : 0;
+  if (elapsedMs <= 0) {
+    return currentState;
+  }
+
+  const activeColor = game.turn();
+  const currentSideMs = activeColor === 'w' ? (clock.whiteTimeMs ?? 0) : (clock.blackTimeMs ?? 0);
+  const nextSideMs = Math.max(0, currentSideMs - elapsedMs);
+  const nextWhiteMs = activeColor === 'w' ? nextSideMs : clock.whiteTimeMs;
+  const nextBlackMs = activeColor === 'b' ? nextSideMs : clock.blackTimeMs;
+
+  if (nextSideMs === 0) {
+    const timeoutStatus = getChessStatus(game, activeColor);
+    const nextScores = { ...currentState.scores };
+
+    if (timeoutStatus.phase === 'timeout' && timeoutStatus.winner === 'w') {
+      nextScores.whiteWins += 1;
+    } else if (timeoutStatus.phase === 'timeout' && timeoutStatus.winner === 'b') {
+      nextScores.blackWins += 1;
+    } else if (timeoutStatus.phase === 'draw') {
+      nextScores.draws += 1;
+    }
+
+    return {
+      ...currentState,
+      scores: nextScores,
+      selectedSquare: null,
+      legalMoves: [],
+      pendingPromotion: null,
+      clock: {
+        ...clock,
+        whiteTimeMs: nextWhiteMs,
+        blackTimeMs: nextBlackMs,
+        activeColor: null,
+        isRunning: false,
+        isPaused: false,
+        flaggedColor: activeColor,
+        lastTickAtMs: null,
+      },
+    };
+  }
+
+  return {
+    ...currentState,
+    clock: {
+      ...clock,
+      whiteTimeMs: nextWhiteMs,
+      blackTimeMs: nextBlackMs,
+      activeColor,
+      lastTickAtMs: now,
+    },
   };
 }
 
@@ -173,7 +302,8 @@ function serializeLegalMove(move: Move): ChessLegalMove {
 }
 
 function createSnapshot(game: Chess, uiState: ChessUiState): ChessSnapshot {
-  const status = getChessStatus(game);
+  const status = getChessStatus(game, uiState.clock.flaggedColor);
+  const isFinished = isChessRoundFinished(status.phase);
   const isVsComputer = uiState.matchSettings.mode === 'vs-computer';
   const computerColor = isVsComputer ? getOpponentColor(uiState.matchSettings.humanColor) : null;
   const isComputerTurn = Boolean(
@@ -181,9 +311,7 @@ function createSnapshot(game: Chess, uiState: ChessUiState): ChessSnapshot {
       && computerColor
       && computerColor === game.turn()
       && uiState.pendingPromotion === null
-      && status.phase !== 'checkmate'
-      && status.phase !== 'stalemate'
-      && status.phase !== 'draw',
+      && !isFinished,
   );
 
   // Determine if an agent is allowed to play a move. For vs-computer we keep
@@ -194,9 +322,7 @@ function createSnapshot(game: Chess, uiState: ChessUiState): ChessSnapshot {
 
   const agentCanPlay = Boolean(
     uiState.pendingPromotion === null
-      && status.phase !== 'checkmate'
-      && status.phase !== 'stalemate'
-      && status.phase !== 'draw'
+      && !isFinished
       && (
         // vs-computer: agent may act when it's not the computer's automated turn
         (isVsComputer && !isComputerTurn)
@@ -213,6 +339,7 @@ function createSnapshot(game: Chess, uiState: ChessUiState): ChessSnapshot {
     boardCells: buildChessBoardCells(game, uiState.selectedSquare, uiState.legalMoves, uiState.lastMove),
     matchSettings: uiState.matchSettings,
     scores: uiState.scores,
+    clock: uiState.clock,
     turn: game.turn(),
     computerColor,
     isComputerTurn,
@@ -305,6 +432,8 @@ export function useChessController(): ChessController {
 
   function commitRoundState(nextState: ChessUiState, options?: ControllerActionOptions) {
     const nextSnapshot = createSnapshot(gameRef.current, nextState);
+    uiStateRef.current = nextState;
+    snapshotRef.current = nextSnapshot;
 
     const updateState = () => {
       setUiState(nextState);
@@ -329,14 +458,26 @@ export function useChessController(): ChessController {
   }
 
   function applyValidatedMove(move: Move, options?: ChessPlayOptions): ChessControllerResult<{ move: ChessMoveSummary }> {
-    const currentState = uiStateRef.current;
+    const now = Date.now();
+    const syncedState = advanceClockToNow(uiStateRef.current, gameRef.current, now);
+
+    if (syncedState.clock.flaggedColor !== null) {
+      const flaggedSnapshot = commitRoundState(syncedState, options);
+      return createFailure(
+        flaggedSnapshot,
+        'time-expired',
+        `${getColorName(syncedState.clock.flaggedColor)} ran out of time before completing the move.`,
+      );
+    }
+
     const appliedMove = gameRef.current.move({
       from: move.from,
       to: move.to,
       promotion: move.promotion,
     });
 
-    const nextScores = { ...currentState.scores };
+    const nextScores = { ...syncedState.scores };
+    const isBoardFinished = gameRef.current.isCheckmate() || gameRef.current.isDraw() || gameRef.current.isStalemate();
 
     if (gameRef.current.isCheckmate()) {
       if (appliedMove.color === 'w') {
@@ -348,10 +489,46 @@ export function useChessController(): ChessController {
       nextScores.draws += 1;
     }
 
+    const currentClock = syncedState.clock;
+    let nextClock: ChessClockState = currentClock;
+
+    if (currentClock.initialTimeMs !== null) {
+      if (isBoardFinished) {
+        nextClock = {
+          ...currentClock,
+          activeColor: null,
+          isRunning: false,
+          isPaused: false,
+          lastTickAtMs: null,
+        };
+      } else {
+        const incrementMs = currentClock.incrementMs;
+        const nextWhiteMs =
+          appliedMove.color === 'w' && currentClock.whiteTimeMs !== null
+            ? currentClock.whiteTimeMs + incrementMs
+            : currentClock.whiteTimeMs;
+        const nextBlackMs =
+          appliedMove.color === 'b' && currentClock.blackTimeMs !== null
+            ? currentClock.blackTimeMs + incrementMs
+            : currentClock.blackTimeMs;
+
+        nextClock = {
+          ...currentClock,
+          whiteTimeMs: nextWhiteMs,
+          blackTimeMs: nextBlackMs,
+          activeColor: gameRef.current.turn(),
+          isRunning: true,
+          isPaused: false,
+          lastTickAtMs: now,
+        };
+      }
+    }
+
     const nextSnapshot = commitRoundState(
       {
-        ...currentState,
+        ...syncedState,
         scores: nextScores,
+        clock: nextClock,
         selectedSquare: null,
         legalMoves: [],
         pendingPromotion: null,
@@ -397,9 +574,11 @@ export function useChessController(): ChessController {
   function clearBoard(options?: ControllerActionOptions): ChessControllerResult {
     gameRef.current.reset();
 
+    const currentSettings = uiStateRef.current.matchSettings;
     const nextSnapshot = commitRoundState(
       {
         ...uiStateRef.current,
+        clock: createInitialClockState(currentSettings.timeControl),
         selectedSquare: null,
         legalMoves: [],
         pendingPromotion: null,
@@ -414,10 +593,12 @@ export function useChessController(): ChessController {
   function resetScore(options?: ControllerActionOptions): ChessControllerResult {
     gameRef.current.reset();
 
+    const currentSettings = uiStateRef.current.matchSettings;
     const nextSnapshot = commitRoundState(
       {
-        matchSettings: uiStateRef.current.matchSettings,
+        matchSettings: currentSettings,
         scores: createEmptyChessScores(),
+        clock: createInitialClockState(currentSettings.timeControl),
         selectedSquare: null,
         legalMoves: [],
         pendingPromotion: null,
@@ -432,10 +613,16 @@ export function useChessController(): ChessController {
   function configureMatch(matchSettings: ChessMatchSettings, options?: ControllerActionOptions): ChessControllerResult {
     gameRef.current.reset();
 
+    const normalizedSettings: ChessMatchSettings = {
+      ...matchSettings,
+      timeControl: matchSettings.timeControl ?? uiStateRef.current.matchSettings.timeControl ?? DEFAULT_CHESS_TIME_CONTROL,
+    };
+
     const nextSnapshot = commitRoundState(
       {
         ...uiStateRef.current,
-        matchSettings,
+        matchSettings: normalizedSettings,
+        clock: createInitialClockState(normalizedSettings.timeControl),
         selectedSquare: null,
         legalMoves: [],
         pendingPromotion: null,
@@ -444,19 +631,63 @@ export function useChessController(): ChessController {
       options,
     );
 
-    const message = matchSettings.mode === 'pvp'
-      ? 'Configured the chess match for local PVP and restarted the round.'
-      : `Configured the chess match for vs computer. The human plays as ${getColorName(matchSettings.humanColor)} at level ${matchSettings.engineLevel}.`;
+    const timeLabel = getChessTimeControlLabel(normalizedSettings.timeControl);
+    const message = normalizedSettings.mode === 'pvp'
+      ? `Configured the chess match for local PVP (${timeLabel}) and restarted the round.`
+      : `Configured the chess match for vs computer (${timeLabel}). The human plays as ${getColorName(normalizedSettings.humanColor)} at level ${normalizedSettings.engineLevel}.`;
 
     return createSuccess(nextSnapshot, message, null);
   }
 
+  function toggleClockPause(options?: ControllerActionOptions): ChessControllerResult {
+    const now = Date.now();
+    const syncedState = advanceClockToNow(uiStateRef.current, gameRef.current, now);
+
+    if (syncedState.clock.flaggedColor !== null) {
+      const flaggedSnapshot = commitRoundState(syncedState, options);
+      return createFailure(flaggedSnapshot, 'round-finished', 'The round has already ended on time.');
+    }
+
+    const currentSnapshot = createSnapshot(gameRef.current, syncedState);
+    if (isChessRoundFinished(currentSnapshot.status.phase)) {
+      return createFailure(currentSnapshot, 'round-finished', 'The round is already finished.');
+    }
+
+    if (syncedState.clock.initialTimeMs === null) {
+      return createFailure(currentSnapshot, 'clock-unlimited', 'Cannot pause an unlimited time control.');
+    }
+
+    const nextPaused = !syncedState.clock.isPaused;
+    const nextSnapshot = commitRoundState(
+      {
+        ...syncedState,
+        clock: {
+          ...syncedState.clock,
+          isPaused: nextPaused,
+          isRunning: true,
+          lastTickAtMs: nextPaused ? null : now,
+        },
+      },
+      options,
+    );
+
+    return createSuccess(
+      nextSnapshot,
+      nextPaused ? 'Paused the chess clock.' : 'Resumed the chess clock.',
+      null,
+    );
+  }
+
   function getLegalMoves(fromSquare: string): ChessControllerResult<{ fromSquare: Square; legalMoves: ChessLegalMove[] }> {
+    const syncedState = advanceClockToNow(uiStateRef.current, gameRef.current, Date.now());
+    if (syncedState !== uiStateRef.current) {
+      commitRoundState(syncedState);
+    }
     const currentSnapshot = snapshotRef.current;
     const game = gameRef.current;
     const piece = game.get(fromSquare as Square);
 
-    if (currentSnapshot.status.phase === 'checkmate' || currentSnapshot.status.phase === 'stalemate' || currentSnapshot.status.phase === 'draw') {
+    if (isChessRoundFinished(currentSnapshot.status.phase)) {
       return createFailure(currentSnapshot, 'round-finished', 'The round is already finished. Clear the board before requesting more legal moves.');
     }
 
@@ -481,9 +712,13 @@ export function useChessController(): ChessController {
   }
 
   function getMoveHint(): ChessControllerResult<ChessMoveHint> {
+    const syncedState = advanceClockToNow(uiStateRef.current, gameRef.current, Date.now());
+    if (syncedState !== uiStateRef.current) {
+      commitRoundState(syncedState);
+    }
     const currentSnapshot = snapshotRef.current;
 
-    if (currentSnapshot.status.phase === 'checkmate' || currentSnapshot.status.phase === 'stalemate' || currentSnapshot.status.phase === 'draw') {
+    if (isChessRoundFinished(currentSnapshot.status.phase)) {
       return createFailure(currentSnapshot, 'round-finished', 'The round is already finished. Start a new round before asking for a hint.');
     }
 
@@ -523,13 +758,17 @@ export function useChessController(): ChessController {
     moveInput: { from: string; to: string; promotion?: PromotionPiece },
     options: ChessPlayOptions = {},
   ): ChessControllerResult<{ move: ChessMoveSummary }> {
+    const syncedState = advanceClockToNow(uiStateRef.current, gameRef.current, Date.now());
+    if (syncedState !== uiStateRef.current) {
+      commitRoundState(syncedState, options);
+    }
     const currentSnapshot = snapshotRef.current;
     const game = gameRef.current;
     const fromSquare = moveInput.from as Square;
     const toSquare = moveInput.to as Square;
     const movingPiece = game.get(fromSquare);
 
-    if (currentSnapshot.status.phase === 'checkmate' || currentSnapshot.status.phase === 'stalemate' || currentSnapshot.status.phase === 'draw') {
+    if (isChessRoundFinished(currentSnapshot.status.phase)) {
       return createFailure(currentSnapshot, 'round-finished', 'The round is already finished. Clear the board before playing again.');
     }
 
@@ -580,16 +819,19 @@ export function useChessController(): ChessController {
 
   function selectSquare(square: Square) {
     const game = gameRef.current;
-    const currentState = uiStateRef.current;
+    const currentState = advanceClockToNow(uiStateRef.current, game, Date.now());
     const currentSnapshot = createSnapshot(game, currentState);
     const status = currentSnapshot.status;
+
+    if (currentState.clock.flaggedColor !== null) {
+      commitRoundState(currentState);
+      return;
+    }
 
     if (
       currentSnapshot.isComputerTurn
       || currentState.pendingPromotion
-      || status.phase === 'checkmate'
-      || status.phase === 'stalemate'
-      || status.phase === 'draw'
+      || isChessRoundFinished(status.phase)
     ) {
       return;
     }
@@ -674,14 +916,37 @@ export function useChessController(): ChessController {
   }
 
   useEffect(() => {
-    if (!snapshot.isComputerTurn) {
+    if (!uiState.clock.isRunning || uiState.clock.isPaused || uiState.clock.flaggedColor !== null || uiState.clock.initialTimeMs === null) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      const nextState = advanceClockToNow(uiStateRef.current, gameRef.current, Date.now());
+      if (nextState !== uiStateRef.current) {
+        commitRoundState(nextState);
+      }
+    }, 100);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [
+    uiState.clock.isRunning,
+    uiState.clock.isPaused,
+    uiState.clock.flaggedColor,
+    uiState.clock.initialTimeMs,
+    uiState.clock.timeControl,
+  ]);
+
+  useEffect(() => {
+    if (!snapshot.isComputerTurn || snapshot.clock.isPaused) {
       return;
     }
 
     const timeoutId = window.setTimeout(() => {
       const currentSnapshot = snapshotRef.current;
 
-      if (!currentSnapshot.isComputerTurn) {
+      if (!currentSnapshot.isComputerTurn || currentSnapshot.clock.isPaused) {
         return;
       }
 
@@ -698,14 +963,14 @@ export function useChessController(): ChessController {
     return () => {
       window.clearTimeout(timeoutId);
     };
-  }, [snapshot.boardKey, snapshot.isComputerTurn, snapshot.matchSettings.engineLevel]);
+  }, [snapshot.boardKey, snapshot.isComputerTurn, snapshot.clock.isPaused, snapshot.matchSettings.engineLevel]);
 
   // Auto-play for an assigned agent in PVP mode.
   // If `matchSettings.agentColor` is set (w|b) and equals the color to move,
   // and `agentCanPlay` is true, compute the best move via the engine and play
   // it as a `tool` actor so it bypasses the `computer` actor gating.
   useEffect(() => {
-    if (!snapshot.agentCanPlay) return;
+    if (!snapshot.agentCanPlay || snapshot.clock.isPaused) return;
 
     const agentColor = snapshot.matchSettings.agentColor;
     if (!agentColor) return;
@@ -716,7 +981,7 @@ export function useChessController(): ChessController {
     const timeoutId = window.setTimeout(() => {
       const currentSnapshot = snapshotRef.current;
 
-      if (!currentSnapshot.agentCanPlay) return;
+      if (!currentSnapshot.agentCanPlay || currentSnapshot.clock.isPaused) return;
 
       const bestMove = getBestMoveFromChessEngine(
         currentSnapshot.fen,
@@ -729,7 +994,7 @@ export function useChessController(): ChessController {
     }, 260);
 
     return () => window.clearTimeout(timeoutId);
-  }, [snapshot.boardKey, snapshot.agentCanPlay, snapshot.matchSettings.agentColor, snapshot.matchSettings.engineLevel]);
+  }, [snapshot.boardKey, snapshot.agentCanPlay, snapshot.clock.isPaused, snapshot.matchSettings.agentColor, snapshot.matchSettings.engineLevel]);
 
   return {
     snapshot,
@@ -743,7 +1008,14 @@ export function useChessController(): ChessController {
       playMove,
       resetScore,
       selectSquare,
+      toggleClockPause,
     },
-    getSnapshot: () => snapshotRef.current,
+    getSnapshot: () => {
+      const syncedState = advanceClockToNow(uiStateRef.current, gameRef.current, Date.now());
+      if (syncedState !== uiStateRef.current) {
+        return commitRoundState(syncedState);
+      }
+      return snapshotRef.current;
+    },
   };
 }

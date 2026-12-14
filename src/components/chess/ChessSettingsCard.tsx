@@ -1,5 +1,15 @@
 import { type Color } from 'chess.js';
-import { CHESS_ENGINE_LEVELS, getColorName, getEngineLevelLabel, type ChessMatchSettings, type ChessMode } from '../../lib/chessGame';
+import {
+  CHESS_ENGINE_LEVELS,
+  CHESS_TIME_CONTROLS,
+  DEFAULT_CHESS_TIME_CONTROL,
+  getChessTimeControlConfig,
+  getColorName,
+  getEngineLevelLabel,
+  type ChessMatchSettings,
+  type ChessMode,
+  type ChessTimeControl,
+} from '../../lib/chessGame';
 import type { ChessEngineLevel } from '../../lib/chessEngine';
 import { cn } from '../../lib/cn';
 import { useLocalWebMcpBridgeState } from '../../lib/localWebMcpBridge';
@@ -56,8 +66,16 @@ function applyAgentColor(matchSettings: ChessMatchSettings, agentColor: Color | 
   };
 }
 
+function applyTimeControl(matchSettings: ChessMatchSettings, timeControl: ChessTimeControl): ChessMatchSettings {
+  return {
+    ...matchSettings,
+    timeControl,
+  };
+}
+
 export function ChessSettingsCard({ matchSettings, onConfigureMatch }: ChessSettingsCardProps) {
   const bridge = useLocalWebMcpBridgeState();
+  const activeTimeControl = matchSettings.timeControl ?? DEFAULT_CHESS_TIME_CONTROL;
 
   return (
     <aside className="status-note settings-note w-full px-5 py-4">
@@ -72,6 +90,23 @@ export function ChessSettingsCard({ matchSettings, onConfigureMatch }: ChessSett
             isActive={matchSettings.mode === 'vs-computer'}
             onClick={() => onConfigureMatch(applyMode(matchSettings, 'vs-computer'))}
           />
+        </div>
+      </div>
+
+      <div className="mt-4 border-t border-black/10 pt-4">
+        <p className="text-[0.68rem] uppercase tracking-[0.16em] text-black/60">Time control</p>
+        <div className="mt-2 grid grid-cols-3 gap-1.5">
+          {CHESS_TIME_CONTROLS.map((preset) => {
+            const config = getChessTimeControlConfig(preset);
+            return (
+              <ChoiceButton
+                key={preset}
+                label={config.id === 'unlimited' ? '∞ Free' : config.label}
+                isActive={activeTimeControl === preset}
+                onClick={() => onConfigureMatch(applyTimeControl(matchSettings, preset))}
+              />
+            );
+          })}
         </div>
       </div>
 

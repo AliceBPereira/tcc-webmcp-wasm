@@ -19,3 +19,5 @@ engine/pkg/
 engine/target/
 engine-chess/pkg/
 engine-chess/target/
+img-video/*.mp4
+slides-presentation/

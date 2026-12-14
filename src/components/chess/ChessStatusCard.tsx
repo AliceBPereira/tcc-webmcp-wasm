@@ -1,4 +1,10 @@
-import { describeMove, getChessModeLabel, getColorName } from '../../lib/chessGame';
+import {
+  describeMove,
+  formatChessClock,
+  getChessModeLabel,
+  getChessTimeControlLabel,
+  getColorName,
+} from '../../lib/chessGame';
 import type { ChessSnapshot } from '../../hooks/useChessController';
 
 type ChessStatusCardProps = {
@@ -9,6 +15,7 @@ export function ChessStatusCard({ snapshot }: ChessStatusCardProps) {
   const scoreWhite = snapshot.scores.whiteWins.toString().padStart(2, '0');
   const scoreBlack = snapshot.scores.blackWins.toString().padStart(2, '0');
   const scoreDraws = snapshot.scores.draws.toString().padStart(2, '0');
+  const isTimed = snapshot.clock.initialTimeMs !== null;
 
   return (
     <aside className="status-note w-full px-5 py-4" aria-live="polite">
@@ -18,7 +25,13 @@ export function ChessStatusCard({ snapshot }: ChessStatusCardProps) {
 
       <div className="mt-5 border-t border-black/10 pt-4 text-[0.68rem] uppercase tracking-[0.16em] text-black/60">
         <p>Mode: {getChessModeLabel(snapshot.matchSettings.mode)}</p>
-        <p>Turn: {getColorName(snapshot.turn)}</p>
+        <p className="mt-1">Clock: {getChessTimeControlLabel(snapshot.matchSettings.timeControl)}</p>
+        {isTimed ? (
+          <p className="mt-1 tabular-nums">
+            Time: W {formatChessClock(snapshot.clock.whiteTimeMs)} • B {formatChessClock(snapshot.clock.blackTimeMs)}
+          </p>
+        ) : null}
+        <p className="mt-1">Turn: {getColorName(snapshot.turn)}</p>
         {snapshot.matchSettings.mode === 'vs-computer' ? (
           <p className="mt-2">Human: {getColorName(snapshot.matchSettings.humanColor)}</p>
         ) : null}
